@@ -1,0 +1,145 @@
+---
+title: "DecisionMakingTask_DataCleanAnalysis"
+author: "Julia Schorn"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Setting things up
+
+```{r }
+getwd()
+library(tidyverse)
+library(dplyr)
+library(rstatix)
+library(ggpubr)
+library(patchwork)
+#library(wesanderson)
+library(knitr)
+library(xtable)
+library(quickpsy)
+
+
+`%notin%` <- Negate(`%in%`)
+
+stde<-function(x) sd(x)/sqrt(length(x))
+
+
+model_selection_aic <- function(aic1, aic2){
+
+  aic1 <- aic1 %>% rename(n_par1 = .data$n_par, aic1 = .data$aic)
+  aic2 <- aic2 %>% rename(n_par2 = .data$n_par, aic2 = .data$aic)
+
+  if (length(group_vars(aic1)) > 0)
+    aics <- aic1 %>%
+    left_join(aic2, by = group_vars(aic1))
+  else
+    aics <- aic1 %>%
+    bind_cols(aic2)
+
+  aics %>%
+    mutate(p = exp(-(aic1 - aic2)),
+           best = if_else(aic1 < aic2, "first", "second"))
+
+}
+
+one_parcomparisons <- function(d, para, groups, ci) {
+  V1 <- NULL
+  V2 <- NULL
+  diffe <- NULL
+  difinf <- NULL
+  difsup <- NULL
+  condlevels <- d %>% filter(sample==1)
+  #para$parn <- as.character(para$parn)
+  if (length(groups) != 0) para <- semi_join(para, condlevels,
+                                             by = 'parn')
+  condlevels <- condlevels %>% select(match(groups,names(condlevels)))
+
+  combinations <- as.data.frame(t(combn(nrow(condlevels),2)))
+
+  putnames <- function(f) {
+    cond1 <- condlevels[f$V1,]
+    cond2 <- condlevels[f$V2,]
+    names(cond2) <- paste0(names(cond2), '2')
+    cbind(cond1, cond2)
+  }
+  pairnames <- combinations %>% group_by(V1,V2) %>%
+    do(putnames(.))
+
+  one_difcom <- function(f) {
+    cond1 <- semi_join(para, condlevels[f$V1,], by=groups)
+    cond2 <- semi_join(para, condlevels[f$V2,], by=groups)
+    data.frame(dif= cond1$par -cond2$par)
+  }
+  dif <- pairnames %>% group_by_(.dots = names(pairnames)) %>%
+    do(one_difcom(.)) %>% ungroup() %>% select(-V1, -V2)
+
+
+  one_bootcom <- function(f) {
+    cond1 <- semi_join(d, condlevels[f$V1,], by=groups)
+    cond2 <- semi_join(d, condlevels[f$V2,], by=groups)
+
+    data.frame(par1 = cond1$par, par2= cond2$par,
+               diffe = cond1$par -cond2$par) %>%
+      summarise(difinf = quantile(diffe, .5*(1 - ci))[[1]],
+                difsup = quantile(diffe, 1 - .5*(1 - ci))[[1]],
+                signif = ifelse(difinf * difsup < 0,' ','*'))
+  }
+  ci <- pairnames %>% group_by_(.dots = names(pairnames)) %>%
+    do(one_bootcom(.)) %>% ungroup() %>% select(-V1, -V2)
+
+ merge(dif,ci)
+
+}
+
+parcomparisons <- function(qp, ci = .95) {
+  qp$parbootstrap %>% group_by_(.dots = 'parn') %>%
+    do(one_parcomparisons(., qp$par, qp$groups, ci))
+}
+
+```
+
+#Analysis
+```{r}
+#We calculated the bias by measuring the proportion of choices made at 0% coherence. 
+
+n %>%
+  get_summary_stats(conf.rt)
+
+n %>%
+  filter(participant %in% good_subs) %>%
+  filter(coherence=="0") %>%  
+  group_by(Awareness, Prior) %>%
+  get_summary_stats(propL,type="mean_se") ->bias_L
+
+n %>%
+  filter(participant %in% good_subs) %>%
+  filter(Awareness=="I") %>% 
+  filter(Prior=="Negative") -> imp_neg
+
+mean(imp_neg$propL)
+t.test(imp_neg$propL , mu = 0.5, alternative = "two.sided")
+
+# n %>%
+#   filter(participant %in% good_subs) %>%
+#   filter(coherence=="0" & coherence=="13") %>%
+#   group_by(Aware_binary, Prior) %>%
+#   get_summary_stats(UsePrior,type = "mean_se")->useprior
+
+#just for hard trials (0 and 13)
+aov.hard <- aov(mean ~ Aware_binary*Prior + Error(participant/(Prior)) + Aware_binary, data=hard)
+summary(aov.hard) 
+model.tables(aov.hard,"means")
+
+```
+
+#Graphing
+```{r}
+ggplot2(aes(x=coherence, y=mean, data=allhard)+
+plot(data=allhard,aes(x=coherence,y=mean, fill =Prior))+
+  geom_point(colour=Prior)
+```
+

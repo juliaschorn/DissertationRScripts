@@ -1,0 +1,149 @@
+---
+title: "ComputationalModeling_HMetaD"
+author: "Julia Schorn"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+#plot(cars)
+#load librarys, import dataset
+library(tidyverse)
+library(dplyr)
+library(rstatix)
+library(ggpubr)
+library(patchwork)
+library(knitr)
+library(xtable)
+library(quickpsy)
+library(R.matlab)
+library(matlabr)
+getwd()
+nrt <- read.csv("rawbehavioraldata_fulldemo.csv")
+```
+
+```{r}
+#0% coherence only
+nR_Slist0I<- map(participant_ids, ~{
+  ppt1 <- nrt%>%
+    filter(participant == .x)%>%
+    filter(coherence == 0)%>%
+    transmute(Prior = ifelse(Prior == "Negative", 0, 1),
+              L_R.keys = ifelse(L_R.keys == "o", 0, 1),
+              conf.keys)
+
+  trials2counts(stimID = ppt1$Prior,
+                response = ppt1$L_R.keys,
+                rating = ppt1$conf.keys,
+                nRatings = 5)
+})
+
+nR_S1list0I<- map(nR_Slist0I, ~.x[[1]])
+nR_S2list0I<- map(nR_Slist0I, ~.x[[2]])
+
+nR_S1matrix0I <- do.call(rbind, nR_S1list0I)
+nR_S2matrix0I <- do.call(rbind, nR_S2list0I)
+
+invert_nR_S1matrix0I <- as.data.frame(t(nR_S1matrix0I))
+invert_nR_S2matrix0I <- as.data.frame(t(nR_S2matrix0I))
+
+Linvert_nR_S1matrix0I <- list(invert_nR_S1matrix0I)
+Linvert_nR_S2matrix0I <- list(invert_nR_S2matrix0I)
+
+
+
+#13% coherence only
+nR_Slist13OA <- map(participant_ids_OA, ~{
+  ppt1 <- nrt%>%
+    filter(participant == .x)%>%
+    filter(coherence == 13)%>%
+    transmute(direction = ifelse(direction == "l", 0, 1),
+              L_R.keys = ifelse(L_R.keys == "o", 0, 1),
+              conf.keys)
+
+  trials2counts(stimID = ppt1$direction,
+                response = ppt1$L_R.keys,
+                rating = ppt1$conf.keys,
+                nRatings = 5)
+})
+
+nR_S1list13OA<- map(nR_Slist13OA, ~.x[[1]])
+nR_S2list13OA<- map(nR_Slist13OA, ~.x[[2]])
+
+nR_S1matrix13OA <- do.call(rbind, nR_S1list13OA)
+nR_S2matrix13OA <- do.call(rbind, nR_S2list13OA)
+
+invert_nR_S1matrix13OA <- as.data.frame(t(nR_S1matrix13OA))
+invert_nR_S2matrix13OA <- as.data.frame(t(nR_S2matrix13OA))
+
+Linvert_nR_S1matrix13OA <- list(invert_nR_S1matrix13OA)
+Linvert_nR_S2matrix13OA <- list(invert_nR_S2matrix13OA)
+
+```
+#Individual Model
+```{r}
+
+indiv_100E <- fit_metad_indiv(nR_S1 = nR_S1list100E[[1]],nR_S2 = nR_S2list100E[[1]])
+
+## Model output -----------------------------------------------------------
+
+output = indiv_100E[[1]]
+d1 = indiv_100E[[2]]$d1
+
+# Mean values 
+Value <- summary(output)
+stat <- data.frame(mean = Value[["statistics"]][, "Mean"])
+stat %<>%
+  rownames_to_column(var = "name")
+
+# Rhat 
+Value <- gelman.diag(output, confidence = 0.95)
+Rhat <- data.frame(conv = Value$psrf)
+
+# HDI 
+HDI <- data.frame(HPDinterval(output, prob = 0.95))
+HDI %<>%
+  rownames_to_column(var = "name")
+
+# All values in the same dataframe
+Fit <- stat %>%
+  cbind(lower = HDI$lower,
+        upper = HDI$upper)
+
+
+# Plot trace mcmc
+traceplot(output)
+
+# mcmc values in df for plot posterior distributions
+mcmc.sample <- ggs(output)
+
+# Plot posterior distribution for meta-d value
+Plot_0 <- mcmc.sample %>%
+  filter(Parameter == "meta_d") %>% 
+  ggplot(aes(value)) +
+  geom_histogram(binwidth = 0.03, fill = "blue", colour = "grey", alpha = 0.5) +
+  geom_vline(xintercept = stat$mean[stat$name == "meta_d"],linetype="dashed", size = 1.5) +
+  geom_segment(aes(x = HDI$lower[HDI$name == "meta_d"], y = 50, xend = HDI$upper[HDI$name == "meta_d"], yend = 50), colour = "white", size = 2.5) +
+  ylab("Sample count") +
+  xlab(expression(paste("Meta d'")))
+
+```
+
+#Group model
+
+```{r}
+# Fit all data at once
+source("fit_metad_group.R")
+
+#coherence
+output_group_100 <- fit_metad_group(nR_S1 = Linvert_nR_S1matrix100, nR_S2 = Linvert_nR_S2matrix100)
+output_group_35<- fit_metad_group(nR_S1 = Linvert_nR_S1matrix35, nR_S2 = Linvert_nR_S2matrix35)
+output_group_13 <- fit_metad_group(nR_S1 = Linvert_nR_S1matrix13, nR_S2 = Linvert_nR_S2matrix13)
+output_group_0 <- fit_metad_group(nR_S1 = Linvert_nR_S1matrix0, nR_S2 = Linvert_nR_S2matrix0)
+
+```
+
+

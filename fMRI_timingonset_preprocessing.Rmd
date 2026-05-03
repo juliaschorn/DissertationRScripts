@@ -1,0 +1,51 @@
+---
+title: "fMRI_preprocessing_timing"
+author: "Julia Schorn"
+output: html_document
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+getwd()
+library(tidyverse)
+library(dplyr)
+library(rstatix)
+library(ggpubr)
+library(patchwork)
+#library(wesanderson)
+library(knitr)
+library(xtable)
+library(quickpsy)
+```
+## Data preprocessing
+```{r}
+data %>%
+  select(c("run.thisN", "trigger_resp.rt", "trigger_resp.started")) -> data
+data$trigger_offset <- data$trigger_resp.rt + data$trigger_resp.started
+# Remove rows with empty cells or NAs
+data <- na.omit(data)
+# data$trigger_offset[1]
+# data$trigger_offset[2]
+# data$trigger_offset[3]
+
+merged_data <- merge(original_file, data, by = "run.thisN", all.x = TRUE)
+# Calculate “trial_onset” by subtracting “trigger_offset” from “L_R.started”
+merged_data$trial_onset <- merged_data$L_R.started - merged_data$trigger_offset
+
+df <- merged_data
+
+df %>%
+  mutate(newcol = 1) -> df
+df %>%
+  filter(run.thisN==0) ->run1
+```
+
+```{r}
+run1 %>%
+#  filter(coherence == 0 |coherence == 13) %>% #hard trials
+  #filter(coherence == 35 |coherence == 100) %>% #easy trials
+  filter(L_R.corr==1) %>% #0 for incorrect, 1 for correct
+  filter(indication=="con_EP"|indication =="ind_EP") %>% # Equal, Inconsistent
+  select(trial_onset,L_R.rt,newcol) -> Correct_Equal
+write.table(Correct_Equal,"Correct_Equal_RUN1_01.txt", row.names = FALSE, col.names = FALSE)
+```
